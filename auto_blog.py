@@ -93,8 +93,8 @@ res = requests.post(post_endpoint, json=payload, auth=auth, timeout=30)
 print("WP Status:", res.status_code)
 print("WP Response:", res.text)
 res.raise_for_status()
-    post_info = res.json()
-    print(f"Draft post created! ID: {post_info['id']} | Title: {data['title']}")
+post_info = res.json()
+print(f"Draft post created! ID: {post_info['id']} | Title: {data['title']}")
 
 
 def main():

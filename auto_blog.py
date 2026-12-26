@@ -30,25 +30,25 @@ def get_trending_topic():
 def generate_article_and_seo(topic):
     """Gemini se SEO-friendly article, Rank Math meta, aur image prompt banwata hai."""
     prompt = f"""
-    You are an expert Indian tech & trending news blogger writing for 'trending.technomasterji.com'.
-    Write a well-researched, engaging, natural-sounding SEO blog post in English (Indian English) on the trending topic: "{topic}".
+You are an expert Indian tech & trending news blogger writing for '{'trending.' + 'technomasterji.com'}'.
+Write a well-researched, engaging, natural-sounding SEO blog post in English (Indian English) on the trending topic: "{topic}".
 
-    Return ONLY a valid JSON object with these exact keys:
-    {{
-        "title": "Catchy SEO Title (55-65 characters)",
-        "slug": "short-seo-friendly-url-slug",
-        "content_html": "Complete blog post in clean HTML using <h2>, <h3>, <p>, <ul>, <li> tags. Include an introduction, key details, why it is trending, and a short FAQ section at the end. (600-800 words, no <h1> tag).",
-        "focus_keyword": "primary 2-3 word focus keyword",
-        "meta_title": "SEO meta title including focus keyword (max 60 chars)",
-        "meta_description": "Compelling meta description including focus keyword (140-155 chars)",
-        "image_prompt": "A clean, modern, high-resolution editorial illustration prompt for this topic, no text inside the image"
-    }}
-    """
+Return ONLY a valid JSON object with these exact keys:
+{{
+    "title": "Catchy SEO Title (55-65 characters)",
+    "slug": "short-seo-friendly-url-slug",
+    "content_html": "Complete blog post in clean HTML using <h2>, <h3>, <p>, <ul>, <li> tags. Include an introduction, key details, why it is trending, and a short FAQ section at the end. (600-800 words, no <h1> tag).",
+    "focus_keyword": "primary 2-3 word focus keyword",
+    "meta_title": "SEO meta title including focus keyword (max 60 chars)",
+    "meta_description": "Compelling meta description including focus keyword (140-155 chars)",
+    "image_prompt": "A clean, modern, high-resolution editorial illustration prompt for this topic, no text inside the image"
+}}
+"""
 
     response = client.models.generate_content(
-    model="gemini-3.5-flash-lite",
-    contents=prompt,
-    config=types.GenerateContentConfig(
+        model="gemini-3.5-flash-lite",
+        contents=prompt,
+        config=types.GenerateContentConfig(
             response_mime_type="application/json"
         ),
     )
@@ -89,12 +89,12 @@ def create_wordpress_post(data, featured_media_id):
             "rank_math_focus_keyword": data["focus_keyword"],
         },
     }
-res = requests.post(post_endpoint, json=payload, auth=auth, timeout=30)
-print("WP Status:", res.status_code)
-print("WP Response:", res.text)
-res.raise_for_status()
-post_info = res.json()
-print(f"Draft post created! ID: {post_info['id']} | Title: {data['title']}")
+    res = requests.post(post_endpoint, json=payload, auth=auth, timeout=30)
+    print("WP Status:", res.status_code)
+    print("WP Response:", res.text)
+    res.raise_for_status()
+    post_info = res.json()
+    print(f"Draft post created! ID: {post_info['id']} | Title: {data['title']}")
 
 
 def main():

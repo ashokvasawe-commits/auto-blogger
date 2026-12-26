@@ -17,34 +17,49 @@ auth = HTTPBasicAuth(WP_USER, WP_APP_PASSWORD)
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 
+def get_existing_titles():
+    """WordPress se pichle 100 Draft + Published posts ke titles lata hai."""
+    url = f"{WP_URL}/wp-json/wp/v2/posts?per_page=100&status=publish,draft&_fields=title"
+    res = requests.get(url, auth=auth, timeout=30)
+    if res.status_code == 200:
+        return [p["title"]["rendered"].lower() for p in res.json()]
+    return []
+
+
 def get_trending_topic():
-    """Google Trends India RSS se latest trending topic uthata hai."""
+    """Google Trends India RSS se pehla naya (non-duplicate) topic uthata hai."""
     rss_url = "https://trends.google.com/trending/rss?geo=IN"
     feed = feedparser.parse(rss_url)
     if not feed.entries:
         raise Exception("Koi trending topic nahi mila!")
-    top_entry = feed.entries[0]
-    return top_entry.title
+
+    existing_titles = get_existing_titles()
+    for entry in feed.entries:
+        topic = entry.title.strip()
+        if not any(topic.lower() in title for title in existing_titles):
+            return topic
+
+    raise Exception("Saare current trending topics pehle hi post ho chuke hain!")
 
 
 def generate_article_and_seo(topic):
     """Gemini se SEO-friendly article, Rank Math meta, aur image prompt banwata hai."""
     prompt = f"""
-    You are an expert Indian tech & trending news blogger writing for 'trending.technomasterji.com'.
-    Write a well-researched, engaging, natural-sounding SEO blog post in Hindi (Devanagari script) on the trending topic: "{topic}".
-    Note: Keep the URL slug and image_prompt in English for SEO and image generation compatibility.
+You are an expert Indian tech & trending news blogger writing for '{'trending.' + 'technomasterji.com'}'.
+Write a well-researched, engaging, natural-sounding SEO blog post in Hindi (Devanagari script) on the trending topic: "{topic}".
+Note: Keep the URL slug and image_prompt in English for SEO and image generation compatibility.
 
-    Return ONLY a valid JSON object with these exact keys:
-    {{
-        "title": "Catchy SEO Title in Hindi (55-65 characters)",
-        "slug": "short-seo-friendly-english-url-slug",
-        "content_html": "Complete blog post in Hindi using clean HTML with <h2>, <h3>, <p>, <ul>, <li> tags. Include an introduction, key details, why it is trending, and a short FAQ section at the end. (600-800 words, no <h1> tag).",
-        "focus_keyword": "primary 2-3 word focus keyword in Hindi or Hinglish",
-        "meta_title": "SEO meta title in Hindi including focus keyword (max 60 chars)",
-        "meta_description": "Compelling meta description in Hindi including focus keyword (140-155 chars)",
-        "image_prompt": "A clean, modern, high-resolution editorial illustration prompt in English for this topic, no text inside the image"
-    }}
-    """
+Return ONLY a valid JSON object with these exact keys:
+{{
+    "title": "Catchy SEO Title in Hindi (55-65 characters)",
+    "slug": "short-seo-friendly-english-url-slug",
+    "content_html": "Complete blog post in Hindi using clean HTML with <h2>, <h3>, <p>, <ul>, <li> tags. Include an introduction, key details, why it is trending, and a short FAQ section at the end. (600-800 words, no <h1> tag).",
+    "focus_keyword": "primary 2-3 word focus keyword in Hindi or Hinglish",
+    "meta_title": "SEO meta title in Hindi including focus keyword (max 60 chars)",
+    "meta_description": "Compelling meta description in Hindi including focus keyword (140-155 chars)",
+    "image_prompt": "A clean, modern, high-resolution editorial illustration prompt in English for this topic, no text inside the image"
+}}
+"""
 
     response = client.models.generate_content(
         model="gemini-3.5-flash-lite",

@@ -1,0 +1,112 @@
+import os
+import json
+import urllib.parse
+import requests
+import feedparser
+from requests.auth import HTTPBasicAuth
+from google import genai
+from google.genai import types
+
+# Load secrets from GitHub Actions
+WP_URL = os.environ["WP_URL"].rstrip("/")
+WP_USER = os.environ["WP_USER"]
+WP_APP_PASSWORD = os.environ["WP_APP_PASSWORD"]
+GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
+
+auth = HTTPBasicAuth(WP_USER, WP_APP_PASSWORD)
+client = genai.Client(api_key=GEMINI_API_KEY)
+
+
+def get_trending_topic():
+    """Google Trends India RSS se latest trending topic uthata hai."""
+    rss_url = "https://trends.google.com/trending/rss?geo=IN"
+    feed = feedparser.parse(rss_url)
+    if not feed.entries:
+        raise Exception("Koi trending topic nahi mila!")
+    top_entry = feed.entries[0]
+    return top_entry.title
+
+
+def generate_article_and_seo(topic):
+    """Gemini se SEO-friendly article, Rank Math meta, aur image prompt banwata hai."""
+    prompt = f"""
+    You are an expert Indian tech & trending news blogger writing for 'trending.technomasterji.com'.
+    Write a well-researched, engaging, natural-sounding SEO blog post in English (Indian English) on the trending topic: "{topic}".
+
+    Return ONLY a valid JSON object with these exact keys:
+    {{
+        "title": "Catchy SEO Title (55-65 characters)",
+        "slug": "short-seo-friendly-url-slug",
+        "content_html": "Complete blog post in clean HTML using <h2>, <h3>, <p>, <ul>, <li> tags. Include an introduction, key details, why it is trending, and a short FAQ section at the end. (600-800 words, no <h1> tag).",
+        "focus_keyword": "primary 2-3 word focus keyword",
+        "meta_title": "SEO meta title including focus keyword (max 60 chars)",
+        "meta_description": "Compelling meta description including focus keyword (140-155 chars)",
+        "image_prompt": "A clean, modern, high-resolution editorial illustration prompt for this topic, no text inside the image"
+    }}
+    """
+
+    response = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=prompt,
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json"
+        ),
+    )
+    return json.loads(response.text)
+
+
+def generate_and_upload_image(image_prompt, slug):
+    """Free AI image generate karke WordPress Media Library mein upload karta hai."""
+    encoded_prompt = urllib.parse.quote(image_prompt)
+    img_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1200&height=675&nologo=true"
+    img_response = requests.get(img_url, timeout=60)
+    img_response.raise_for_status()
+
+    media_endpoint = f"{WP_URL}/wp-json/wp/v2/media"
+    headers = {
+        "Content-Disposition": f'attachment; filename="{slug}.jpg"',
+        "Content-Type": "image/jpeg",
+    }
+    upload_res = requests.post(
+        media_endpoint, headers=headers, data=img_response.content, auth=auth, timeout=60
+    )
+    upload_res.raise_for_status()
+    return upload_res.json()["id"]
+
+
+def create_wordpress_post(data, featured_media_id):
+    """WordPress REST API se post + Rank Math SEO meta save karta hai."""
+    post_endpoint = f"{WP_URL}/wp-json/wp/v2/posts"
+    payload = {
+        "title": data["title"],
+        "slug": data["slug"],
+        "content": data["content_html"],
+        "status": "draft",
+        "featured_media": featured_media_id,
+        "meta": {
+            "rank_math_title": data["meta_title"],
+            "rank_math_description": data["meta_description"],
+            "rank_math_focus_keyword": data["focus_keyword"],
+        },
+    }
+    res = requests.post(post_endpoint, json=payload, auth=auth, timeout=30)
+    res.raise_for_status()
+    post_info = res.json()
+    print(f"Draft post created! ID: {post_info['id']} | Title: {data['title']}")
+
+
+def main():
+    topic = get_trending_topic()
+    print(f"Trending Topic Found: {topic}")
+
+    article_data = generate_article_and_seo(topic)
+    print(f"Article Generated: {article_data['title']}")
+
+    media_id = generate_and_upload_image(article_data["image_prompt"], article_data["slug"])
+    print(f"Featured Image Uploaded! Media ID: {media_id}")
+
+    create_wordpress_post(article_data, media_id)
+
+
+if __name__ == "__main__":
+    main()

@@ -89,8 +89,10 @@ def create_wordpress_post(data, featured_media_id):
             "rank_math_focus_keyword": data["focus_keyword"],
         },
     }
-    res = requests.post(post_endpoint, json=payload, auth=auth, timeout=30)
-    res.raise_for_status()
+res = requests.post(post_endpoint, json=payload, auth=auth, timeout=30)
+print("WP Status:", res.status_code)
+print("WP Response:", res.text)
+res.raise_for_status()
     post_info = res.json()
     print(f"Draft post created! ID: {post_info['id']} | Title: {data['title']}")
 

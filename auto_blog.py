@@ -188,10 +188,70 @@ def generate_and_upload_image(image_prompt, slug):
     used_pollinations = False
     encoded_prompt = urllib.parse.quote(image_prompt)
     img_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1280&height=760&nologo=true"
-    img_response = requests.get(img_url, timeout=60)
-    img_response.raise_for_status()
-    img_bytes = img_response.content
-    final_img_bytes = _clean_and_resize_image(img_bytes, width=1200, height=675, crop_watermark=True)
+    import time, io, textwrap
+    from PIL import ImageDraw, ImageFont
+    max_retries = 3
+    for attempt in range(max_retries):
+        try:
+            img_response = requests.get(img_url, timeout=60)
+            if img_response.status_code in (429, 503) or 500 <= img_response.status_code < 600:
+                raise requests.exceptions.HTTPError(f"HTTP {img_response.status_code}", response=img_response)
+            img_response.raise_for_status()
+            if img_response.content:
+                img_bytes = img_response.content
+                used_pollinations = True
+                break
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError, requests.exceptions.HTTPError) as e:
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            is_transient = isinstance(e, (requests.exceptions.Timeout, requests.exceptions.ConnectionError)) or (
+                status is not None and (status in (429, 503) or 500 <= status < 600)
+            )
+            if is_transient and attempt < max_retries - 1:
+                wait_sec = 2 * (2 ** attempt)
+                print(f"Pollinations transient error ({e}), retrying in {wait_sec}s...")
+                time.sleep(wait_sec)
+                continue
+            print(f"Pollinations failed: {e}")
+            break
+        except Exception as e:
+            print(f"Pollinations unexpected error: {e}")
+            break
+    final_img_bytes = None
+    if img_bytes:
+        try:
+            final_img_bytes = _clean_and_resize_image(img_bytes, width=1200, height=675, crop_watermark=used_pollinations)
+        except Exception as e:
+            print(f"Image processing failed, using fallback banner: {e}")
+            final_img_bytes = None
+    if not final_img_bytes:
+        width, height = 1200, 675
+        fallback_img = Image.new("RGB", (width, height))
+        draw = ImageDraw.Draw(fallback_img)
+        for y in range(height):
+            r = int(15 + (25 - 15) * (y / height))
+            g = int(23 + (45 - 23) * (y / height))
+            b = int(42 + (85 - 42) * (y / height))
+            draw.line([(0, y), (width, y)], fill=(r, g, b))
+        draw.rectangle([(60, 60), (width - 60, height - 60)], outline=(71, 85, 105), width=2)
+        title_text = (slug or "auto-blog").replace("-", " ").strip().title()
+        lines = textwrap.wrap(title_text, width=28)[:3]
+        try:
+            font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 52)
+        except Exception:
+            font = ImageFont.load_default()
+        y_text = height // 2 - (len(lines) * 68) // 2
+        for line in lines:
+            bbox = draw.textbbox((0, 0), line, font=font)
+            tw = bbox[2] - bbox[0]
+            draw.text(((width - tw) // 2, y_text), line, fill=(241, 245, 249), font=font)
+            y_text += 68
+        buf = io.BytesIO()
+        fallback_img.save(buf, format="JPEG", quality=90)
+        final_img_bytes = buf.getvalue()
+    # img_response = requests.get(img_url, timeout=60)
+    # img_response.raise_for_status()
+    # img_bytes = img_response.content
+    # final_img_bytes = _clean_and_resize_image(img_bytes, width=1200, height=675, crop_watermark=True)
     media_endpoint = f"{WP_URL}/wp-json/wp/v2/media"
     headers = {"Content-Disposition": f'attachment; filename="{slug}.jpg"', "Content-Type": "image/jpeg"}
     upload_res = requests.post(media_endpoint, headers=headers, data=final_img_bytes, auth=auth, timeout=60)

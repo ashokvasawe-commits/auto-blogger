@@ -186,6 +186,17 @@ def generate_and_upload_image(image_prompt, slug):
     """Gemini image generation try karta hai, fail hone par Pollinations fallback use karke WordPress Media Library mein upload karta hai."""
     img_bytes = None
     used_pollinations = False
+    encoded_prompt = urllib.parse.quote(image_prompt)
+    img_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1280&height=760&nologo=true"
+    img_response = requests.get(img_url, timeout=60)
+    img_response.raise_for_status()
+    img_bytes = img_response.content
+    final_img_bytes = _clean_and_resize_image(img_bytes, width=1200, height=675, crop_watermark=True)
+    media_endpoint = f"{WP_URL}/wp-json/wp/v2/media"
+    headers = {"Content-Disposition": f'attachment; filename="{slug}.jpg"', "Content-Type": "image/jpeg"}
+    upload_res = requests.post(media_endpoint, headers=headers, data=final_img_bytes, auth=auth, timeout=60)
+    upload_res.raise_for_status()
+    return upload_res.json()["id"]
 
     try:
         response = client.models.generate_content(

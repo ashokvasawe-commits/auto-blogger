@@ -1,6 +1,7 @@
 import os
 import re
 import json
+import time
 import urllib.parse
 import requests
 import feedparser
@@ -17,30 +18,43 @@ GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 auth = HTTPBasicAuth(WP_USER, WP_APP_PASSWORD)
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-
 def get_existing_titles():
     """WordPress se pichle 100 Draft + Published posts ke titles lata hai."""
     url = f"{WP_URL}/wp-json/wp/v2/posts?per_page=100&status=publish,draft&_fields=title"
-    res = requests.get(url, auth=auth, timeout=30)
-    if res.status_code == 200:
-        return [p["title"]["rendered"].lower() for p in res.json()]
+    for attempt in range(1, 4):
+        try:
+            res = requests.get(url, auth=auth, timeout=30)
+            if res.status_code == 200:
+                return [p["title"]["rendered"].lower() for p in res.json()]
+            return []
+        except requests.exceptions.RequestException as e:
+            print(f"Warning: WordPress connection error in get_existing_titles (attempt {attempt}/3): {e}")
+            if attempt < 3:
+                time.sleep(5)
+    print("Warning: Failed to fetch existing titles after 3 attempts. Returning empty list.")
     return []
-
 
 def get_existing_posts(limit=15):
     """WordPress se pichle published posts ke title aur link lata hai."""
     url = f"{WP_URL}/wp-json/wp/v2/posts?_fields=title,link&status=publish&per_page={limit}"
-    res = requests.get(url, auth=auth, timeout=30)
-    if res.status_code == 200:
-        posts = []
-        for p in res.json():
-            title = p.get("title", {}).get("rendered", "").strip()
-            link = p.get("link", "").strip()
-            if title and link:
-                posts.append({"title": title, "link": link})
-        return posts
+    for attempt in range(1, 4):
+        try:
+            res = requests.get(url, auth=auth, timeout=30)
+            if res.status_code == 200:
+                posts = []
+                for p in res.json():
+                    title = p.get("title", {}).get("rendered", "").strip()
+                    link = p.get("link", "").strip()
+                    if title and link:
+                        posts.append({"title": title, "link": link})
+                return posts
+            return []
+        except requests.exceptions.RequestException as e:
+            print(f"Warning: WordPress connection error in get_existing_posts (attempt {attempt}/3): {e}")
+            if attempt < 3:
+                time.sleep(5)
+    print("Warning: Failed to fetch existing posts after 3 attempts. Returning empty list.")
     return []
-
 
 def get_trending_topic():
     """Google Trends India RSS se pehla naya (non-duplicate) topic uthata hai."""
@@ -57,7 +71,6 @@ def get_trending_topic():
 
     raise Exception("Saare current trending topics pehle hi post ho chuke hain!")
 
-
 def generate_article_and_seo(topic, related_posts=None):
     """Gemini se SEO-friendly, colourful long article, Rank Math meta, aur image prompt banwata hai."""
     related_section = ""
@@ -73,7 +86,6 @@ Below are recent published posts from our website:
   <a href="URL" style="color:#e11d48;font-weight:600;text-decoration:underline;">anchor text</a>
 - Where helpful, also add a colourful "यह भी पढ़ें (Read More)" box near the end of the article (e.g., <div style="background:#fdf2f8; border:1px solid #fbcfe8; border-left:4px solid #e11d48; padding:16px; border-radius:8px; margin:24px 0;">...) with 2-3 relevant links.
 """
-
     prompt = f"""
 You are an expert Indian tech & trending news blogger writing for '{'trending.' + 'technomasterji.com'}'.
 Write a detailed, well-researched, highly engaging, natural-sounding SEO blog post in Hindi (Devanagari script) on the trending topic: "{topic}".
@@ -108,16 +120,23 @@ Return ONLY a valid JSON object with these exact keys:
     "image_prompt": "A clean, modern, high-resolution editorial illustration prompt in English for this topic, no text inside the image"
 }}
 """
-
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json"
-        ),
-    )
-    return json.loads(response.text)
-
+    for attempt in range(1, 4):
+        try:
+            response = client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json"
+                ),
+            )
+            return json.loads(response.text)
+        except Exception as e:
+            err_msg = str(e).upper()
+            if any(k in err_msg for k in ("503", "UNAVAILABLE", "500", "502", "504", "TIMEOUT", "CONNECTION", "RESOURCE_EXHAUSTED")) and attempt < 3:
+                print(f"Warning: Gemini API transient error (attempt {attempt}/3): {e}. Retrying in 10s...")
+                time.sleep(10)
+            else:
+                raise
 
 def generate_and_upload_image(image_prompt, slug):
     """Free AI image generate karke WordPress Media Library mein upload karta hai."""
@@ -136,7 +155,6 @@ def generate_and_upload_image(image_prompt, slug):
     )
     upload_res.raise_for_status()
     return upload_res.json()["id"]
-
 
 def detect_category(title, content):
     """Title aur content ke keywords ke hisaab se WordPress category slug return karta hai."""

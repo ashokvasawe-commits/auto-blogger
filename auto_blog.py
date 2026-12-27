@@ -131,8 +131,8 @@ def generate_article_and_seo(topic, related_posts=None):
         },
         "required": ["title", "slug", "meta_title", "meta_description", "focus_keyword", "content_html", "image_prompt"],
     }
-
-    for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
+    for model_name in ("gemini-3.5-flash-lite", "gemini-2.0-flash"):
+    # for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
         for attempt in range(1, 4):
             try:
                 response = client.models.generate_content(
@@ -200,7 +200,7 @@ def generate_and_upload_image(image_prompt, slug):
 
     try:
         response = client.models.generate_content(
-            model="gemini-2.5-flash-image",
+                    model="gemini-3.5-flash-lite", #         model="gemini-2.5-flash-image",
             contents=image_prompt,
             config=types.GenerateContentConfig(
                 response_modalities=["IMAGE"],

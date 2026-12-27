@@ -1,3 +1,4 @@
+import io
 import os
 import re
 import json
@@ -5,6 +6,7 @@ import time
 import urllib.parse
 import requests
 import feedparser
+from PIL import Image
 from requests.auth import HTTPBasicAuth
 from google import genai
 from google.genai import types
@@ -72,78 +74,146 @@ def get_trending_topic():
     raise Exception("Saare current trending topics pehle hi post ho chuke hain!")
 
 def generate_article_and_seo(topic, related_posts=None):
-    """Gemini se SEO-friendly, colourful long article, Rank Math meta, aur image prompt banwata hai."""
-    related_section = ""
+    """Gemini 2.5 Flash se Hindi news article + SEO + Image Prompt JSON mein banwata hai."""
     if related_posts:
-        posts_list = "\n".join(
-            f"- {p['title']} | URL: {p['link']}" for p in related_posts[:8]
-        )
-        related_section = f"""
-Internal Linking Requirements:
-Below are recent published posts from our website:
+        posts_list = "\n".join(f'- Title: "{p["title"]}" | URL: {p["link"]}' for p in related_posts)
+        internal_linking_instructions = f"""
+6. Internal Linking (Important for SEO):
+   - Below is a list of recently published posts on our blog:
 {posts_list}
-- Naturally interlink 2-3 of the most relevant posts inside the article body using this exact anchor style:
-  <a href="URL" style="color:#e11d48;font-weight:600;text-decoration:underline;">anchor text</a>
-- Where helpful, also add a colourful "यह भी पढ़ें (Read More)" box near the end of the article (e.g., <div style="background:#fdf2f8; border:1px solid #fbcfe8; border-left:4px solid #e11d48; padding:16px; border-radius:8px; margin:24px 0;">...) with 2-3 relevant links.
-"""
+   - Naturally weave 1 to 2 relevant internal links into the article body where contextually appropriate using clean HTML anchor tags (e.g., <a href="URL" style="color:#e11d48; font-weight:600; text-decoration:underline;">anchor text</a>).
+   - ONLY use URLs from the list above; do NOT invent or guess any URLs.
+   - Where helpful, also add a colourful "यह भी पढ़ें (Read More)" box near the end of the article (e.g., <div style="background:#fdf2f8; border:1px solid #fbcfe8; border-left:4px solid #e11d48; padding:16px; border-radius:8px; margin:24px 0;">...) with 2-3 relevant links.
+   - If none of the listed posts are relevant to the current topic, skip internal links rather than forcing unrelated links."""
+    else:
+        internal_linking_instructions = ""
+
     prompt = f"""
-You are an expert Indian tech & trending news blogger writing for '{'trending.' + 'technomasterji.com'}'.
-Write a detailed, well-researched, highly engaging, natural-sounding SEO blog post in Hindi (Devanagari script) on the trending topic: "{topic}".
-Note: Keep the URL slug and image_prompt in English for SEO and image generation compatibility.
+    You are an expert Hindi digital news journalist and SEO specialist. Write a detailed, engaging, and well-researched Hindi blog article on the trending topic: "{topic}".
 
-Article Length & Quality Requirements:
-- Target word count: 1000-1300 words in Hindi (comprehensive, informative, engaging storytelling with clear paragraphs, bullet points, and reader-friendly flow).
+    Follow these strict requirements:
+    1. Language & Length:
+       - Target word count: 1000-1300 words in Hindi (comprehensive, informative, engaging storytelling with clear paragraphs, bullet points, and reader-friendly flow).
+       - Use natural, conversational Hindi (Devanagari script) mixed with common English/Hinglish terms where Indians naturally use them (e.g., Smartphone, AI, Match, Launch, Budget).
+    2. SEO & Readability:
+       - Catchy, click-worthy Hindi Title (55-65 characters).
+       - Include a crisp meta_title, meta_description (under 155 characters), a short English URL slug, and a focus_keyword.
+    3. Visual Layout & Rich HTML Formatting (Use clean inline CSS):
+       - Start with a brief, engaging introduction followed by a colourful "मुख्य बिंदु (Key Highlights)" summary card: <div style="background:#f0f9ff; border-left:4px solid #0284c7; padding:16px; border-radius:8px; margin:20px 0;">...</div> with bullet points.
+       - Use well-structured, styled <h2> headings (e.g., <h2 style="color:#0f172a; border-bottom:2px solid #e11d48; padding-bottom:6px; margin-top:28px;">...</h2>) for major sections.
+       - Include at least one comparison/fact/specification HTML table styled cleanly:
+         <table style="border-collapse:collapse; width:100%; margin:20px 0;"> with a #0f172a header row (white text, padding:10px) and light zebra rows (#f8fafc and #ffffff, border:1px solid #e2e8f0, padding:10px).
+       - Include an eye-catching highlight/pro-tip or quote callout box (e.g., <div style="background:#fefce8; border-left:4px solid #eab308; padding:14px 16px; border-radius:8px; margin:20px 0;">...</div>).
+       - End with a short FAQ section (3-4 relevant questions & answers in Hindi) using <h3> questions followed by concise <p> answers.
+    4. Image Prompt:
+       - Provide a detailed English image_prompt for generating a modern, vibrant, high-resolution, photorealistic editorial featured image (no text/watermarks inside the image).
+    5. Output Format:
+       - Strictly return ONLY a valid JSON object matching the schema below, without markdown fences.
+{internal_linking_instructions}
+    """
 
-HTML & Inline CSS Design Requirements for "content_html":
-1. Top Quick Highlights / मुख्य बातें Callout Box:
-   Start the article (right after a short engaging intro or at the very top) with a callout box using inline CSS:
-   <div style="background:#fff1f2; border-left:4px solid #e11d48; padding:16px; border-radius:8px; margin:20px 0;">...</div>
-2. Styled Headings:
-   Use well-structured, styled <h2> headings (e.g., <h2 style="color:#0f172a; border-bottom:2px solid #e11d48; padding-bottom:6px; margin-top:28px;">...</h2>) for major sections.
-3. Clean Summary Table:
-   Include a structured summary table of key facts/details using:
-   <table style="border-collapse:collapse; width:100%; margin:20px 0;"> with a #0f172a header row (white text, padding:10px) and light zebra rows (#f8fafc and #ffffff, border:1px solid #e2e8f0, padding:10px).
-4. Key Takeaway / Pro Tip Highlight Boxes:
-   Include 1-2 highlight boxes in the middle of the article using:
-   <div style="background:#f0f9ff; border-left:4px solid #0284c7; padding:14px; border-radius:8px; margin:20px 0;">...</div>
-5. FAQ Section at the End:
-   Include a clear FAQ section at the end with an <h2> heading and individual questions in <h3> tags followed by concise <p> answers.
-{related_section}
-Return ONLY a valid JSON object with these exact keys:
-{{
-    "title": "Catchy SEO Title in Hindi (55-65 characters)",
-    "slug": "short-seo-friendly-english-url-slug",
-    "content_html": "Complete 1000-1300 word blog post in Hindi using clean colourful HTML with inline CSS, <h2>, <h3>, <p>, <ul>, <li>, <table> tags (no <h1> tag), following all design and internal linking requirements above.",
-    "focus_keyword": "primary 2-3 word focus keyword in Hindi or Hinglish",
-    "meta_title": "SEO meta title in Hindi including focus keyword (max 60 chars)",
-    "meta_description": "Compelling meta description in Hindi including focus keyword (140-155 chars)",
-    "image_prompt": "A clean, modern, high-resolution editorial illustration prompt in English for this topic, no text inside the image"
-}}
-"""
-    for attempt in range(1, 4):
-        try:
-            response = client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json"
-                ),
-            )
-            return json.loads(response.text)
-        except Exception as e:
-            err_msg = str(e).upper()
-            if any(k in err_msg for k in ("503", "UNAVAILABLE", "500", "502", "504", "TIMEOUT", "CONNECTION", "RESOURCE_EXHAUSTED")) and attempt < 3:
-                print(f"Warning: Gemini API transient error (attempt {attempt}/3): {e}. Retrying in 10s...")
-                time.sleep(10)
-            else:
-                raise
+    schema = {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string", "description": "Catchy Hindi blog title (55-65 chars)"},
+            "slug": {"type": "string", "description": "Short English SEO-friendly URL slug with hyphens"},
+            "meta_title": {"type": "string", "description": "SEO meta title in Hindi"},
+            "meta_description": {"type": "string", "description": "SEO meta description in Hindi (under 155 chars)"},
+            "focus_keyword": {"type": "string", "description": "Main focus keyword"},
+            "content_html": {
+                "type": "string",
+                "description": "Full 1000-1300 word Hindi article in rich HTML using inline CSS, <h2>, <h3>, <p>, <ul>, <li>, <table> tags (no <h1> tag), following all design and internal linking requirements above.",
+            },
+            "image_prompt": {
+                "type": "string",
+                "description": "Detailed English prompt for a photorealistic featured image matching this topic, no text inside the image"
+            },
+        },
+        "required": ["title", "slug", "meta_title", "meta_description", "focus_keyword", "content_html", "image_prompt"],
+    }
+
+    for model_name in ("gemini-2.5-flash", "gemini-2.0-flash"):
+        for attempt in range(1, 4):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        response_schema=schema,
+                        temperature=0.7,
+                    ),
+                )
+                return json.loads(response.text)
+            except Exception as e:
+                err_msg = str(e).upper()
+                if any(k in err_msg for k in ("503", "UNAVAILABLE", "500", "502", "504", "TIMEOUT", "CONNECTION", "RESOURCE_EXHAUSTED")) and attempt < 3:
+                    print(f"Warning: Gemini API transient error (attempt {attempt}/3): {e}. Retrying in 10s...")
+                    time.sleep(10)
+                else:
+                    raise
+
+def _clean_and_resize_image(img_bytes, width=1200, height=675, crop_watermark=False):
+    """Image ko clean (optional watermark crop) karke 1200x675 JPEG bytes mein convert karta hai."""
+    img = Image.open(io.BytesIO(img_bytes))
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+
+    if crop_watermark:
+        w, h = img.size
+        img = img.crop((0, 0, int(w * 0.92), int(h * 0.90)))
+
+    w, h = img.size
+    target_ratio = width / height
+    current_ratio = w / h
+    if current_ratio > target_ratio:
+        new_w = int(h * target_ratio)
+        left = (w - new_w) // 2
+        img = img.crop((left, 0, left + new_w, h))
+    elif current_ratio < target_ratio:
+        new_h = int(w / target_ratio)
+        top = (h - new_h) // 2
+        img = img.crop((0, top, w, top + new_h))
+
+    resample = getattr(Image, "Resampling", Image).LANCZOS
+    img = img.resize((width, height), resample)
+
+    output = io.BytesIO()
+    img.save(output, format="JPEG", quality=90)
+    return output.getvalue()
 
 def generate_and_upload_image(image_prompt, slug):
-    """Free AI image generate karke WordPress Media Library mein upload karta hai."""
-    encoded_prompt = urllib.parse.quote(image_prompt)
-    img_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1200&height=675&nologo=true"
-    img_response = requests.get(img_url, timeout=60)
-    img_response.raise_for_status()
+    """Gemini image generation try karta hai, fail hone par Pollinations fallback use karke WordPress Media Library mein upload karta hai."""
+    img_bytes = None
+    used_pollinations = False
+
+    try:
+        response = client.models.generate_content(
+            model="gemini-2.5-flash-image",
+            contents=image_prompt,
+            config=types.GenerateContentConfig(
+                response_modalities=["IMAGE"],
+            ),
+        )
+        if response.candidates:
+            for part in response.candidates[0].content.parts:
+                if getattr(part, "inline_data", None) and part.inline_data.data:
+                    img_bytes = part.inline_data.data
+                    break
+    except Exception as e:
+        print(f"Warning: Gemini image generation failed: {e}")
+
+    if not img_bytes:
+        used_pollinations = True
+        encoded_prompt = urllib.parse.quote(image_prompt)
+        img_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1280&height=760&nologo=true"
+        img_response = requests.get(img_url, timeout=60)
+        img_response.raise_for_status()
+        img_bytes = img_response.content
+
+    final_img_bytes = _clean_and_resize_image(
+        img_bytes, width=1200, height=675, crop_watermark=used_pollinations
+    )
 
     media_endpoint = f"{WP_URL}/wp-json/wp/v2/media"
     headers = {
@@ -151,7 +221,7 @@ def generate_and_upload_image(image_prompt, slug):
         "Content-Type": "image/jpeg",
     }
     upload_res = requests.post(
-        media_endpoint, headers=headers, data=img_response.content, auth=auth, timeout=60
+        media_endpoint, headers=headers, data=final_img_bytes, auth=auth, timeout=60
     )
     upload_res.raise_for_status()
     return upload_res.json()["id"]

@@ -27,6 +27,21 @@ def get_existing_titles():
     return []
 
 
+def get_existing_posts(limit=15):
+    """WordPress se pichle published posts ke title aur link lata hai."""
+    url = f"{WP_URL}/wp-json/wp/v2/posts?_fields=title,link&status=publish&per_page={limit}"
+    res = requests.get(url, auth=auth, timeout=30)
+    if res.status_code == 200:
+        posts = []
+        for p in res.json():
+            title = p.get("title", {}).get("rendered", "").strip()
+            link = p.get("link", "").strip()
+            if title and link:
+                posts.append({"title": title, "link": link})
+        return posts
+    return []
+
+
 def get_trending_topic():
     """Google Trends India RSS se pehla naya (non-duplicate) topic uthata hai."""
     rss_url = "https://trends.google.com/trending/rss?geo=IN"
@@ -43,18 +58,50 @@ def get_trending_topic():
     raise Exception("Saare current trending topics pehle hi post ho chuke hain!")
 
 
-def generate_article_and_seo(topic):
-    """Gemini se SEO-friendly article, Rank Math meta, aur image prompt banwata hai."""
+def generate_article_and_seo(topic, related_posts=None):
+    """Gemini se SEO-friendly, colourful long article, Rank Math meta, aur image prompt banwata hai."""
+    related_section = ""
+    if related_posts:
+        posts_list = "\n".join(
+            f"- {p['title']} | URL: {p['link']}" for p in related_posts[:8]
+        )
+        related_section = f"""
+Internal Linking Requirements:
+Below are recent published posts from our website:
+{posts_list}
+- Naturally interlink 2-3 of the most relevant posts inside the article body using this exact anchor style:
+  <a href="URL" style="color:#e11d48;font-weight:600;text-decoration:underline;">anchor text</a>
+- Where helpful, also add a colourful "यह भी पढ़ें (Read More)" box near the end of the article (e.g., <div style="background:#fdf2f8; border:1px solid #fbcfe8; border-left:4px solid #e11d48; padding:16px; border-radius:8px; margin:24px 0;">...) with 2-3 relevant links.
+"""
+
     prompt = f"""
 You are an expert Indian tech & trending news blogger writing for '{'trending.' + 'technomasterji.com'}'.
-Write a well-researched, engaging, natural-sounding SEO blog post in Hindi (Devanagari script) on the trending topic: "{topic}".
+Write a detailed, well-researched, highly engaging, natural-sounding SEO blog post in Hindi (Devanagari script) on the trending topic: "{topic}".
 Note: Keep the URL slug and image_prompt in English for SEO and image generation compatibility.
 
+Article Length & Quality Requirements:
+- Target word count: 1000-1300 words in Hindi (comprehensive, informative, engaging storytelling with clear paragraphs, bullet points, and reader-friendly flow).
+
+HTML & Inline CSS Design Requirements for "content_html":
+1. Top Quick Highlights / मुख्य बातें Callout Box:
+   Start the article (right after a short engaging intro or at the very top) with a callout box using inline CSS:
+   <div style="background:#fff1f2; border-left:4px solid #e11d48; padding:16px; border-radius:8px; margin:20px 0;">...</div>
+2. Styled Headings:
+   Use well-structured, styled <h2> headings (e.g., <h2 style="color:#0f172a; border-bottom:2px solid #e11d48; padding-bottom:6px; margin-top:28px;">...</h2>) for major sections.
+3. Clean Summary Table:
+   Include a structured summary table of key facts/details using:
+   <table style="border-collapse:collapse; width:100%; margin:20px 0;"> with a #0f172a header row (white text, padding:10px) and light zebra rows (#f8fafc and #ffffff, border:1px solid #e2e8f0, padding:10px).
+4. Key Takeaway / Pro Tip Highlight Boxes:
+   Include 1-2 highlight boxes in the middle of the article using:
+   <div style="background:#f0f9ff; border-left:4px solid #0284c7; padding:14px; border-radius:8px; margin:20px 0;">...</div>
+5. FAQ Section at the End:
+   Include a clear FAQ section at the end with an <h2> heading and individual questions in <h3> tags followed by concise <p> answers.
+{related_section}
 Return ONLY a valid JSON object with these exact keys:
 {{
     "title": "Catchy SEO Title in Hindi (55-65 characters)",
     "slug": "short-seo-friendly-english-url-slug",
-    "content_html": "Complete blog post in Hindi using clean HTML with <h2>, <h3>, <p>, <ul>, <li> tags. Include an introduction, key details, why it is trending, and a short FAQ section at the end. (600-800 words, no <h1> tag).",
+    "content_html": "Complete 1000-1300 word blog post in Hindi using clean colourful HTML with inline CSS, <h2>, <h3>, <p>, <ul>, <li>, <table> tags (no <h1> tag), following all design and internal linking requirements above.",
     "focus_keyword": "primary 2-3 word focus keyword in Hindi or Hinglish",
     "meta_title": "SEO meta title in Hindi including focus keyword (max 60 chars)",
     "meta_description": "Compelling meta description in Hindi including focus keyword (140-155 chars)",
@@ -154,7 +201,10 @@ def main():
     topic = get_trending_topic()
     print(f"Trending Topic Found: {topic}")
 
-    article_data = generate_article_and_seo(topic)
+    related_posts = get_existing_posts()
+    print(f"Related Posts Fetched: {len(related_posts)}")
+
+    article_data = generate_article_and_seo(topic, related_posts)
     print(f"Article Generated: {article_data['title']}")
 
     media_id = generate_and_upload_image(article_data["image_prompt"], article_data["slug"])

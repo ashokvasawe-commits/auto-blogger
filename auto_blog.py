@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import urllib.parse
 import requests
@@ -90,9 +91,42 @@ def generate_and_upload_image(image_prompt, slug):
     return upload_res.json()["id"]
 
 
+def detect_category(title, content):
+    """Title aur content ke keywords ke hisaab se WordPress category slug return karta hai."""
+    text = f"{title or ''} {content or ''}".lower()
+    sports_kw = ["cricket", "football", "ipl", "match", "player", "sports", "hockey", "tennis"]
+    ent_kw = ["movie", "film", "actor", "actress", "bollywood", "ott", "web series", "trailer", "song", "entertainment"]
+    tech_kw = ["iphone", "android", "smartphone", "app", "ai", "tech", "launch", "laptop", "5g", "google", "apple", "samsung"]
+
+    if any(re.search(rf"\b{re.escape(kw)}\b", text) for kw in sports_kw):
+        return "sports"
+    if any(re.search(rf"\b{re.escape(kw)}\b", text) for kw in ent_kw):
+        return "entertainment"
+    if any(re.search(rf"\b{re.escape(kw)}\b", text) for kw in tech_kw):
+        return "tech"
+    return "news"
+
+
+def get_category_id(slug, wp_url, auth):
+    """WordPress REST API se category slug ki ID fetch karta hai."""
+    try:
+        url = f"{wp_url.rstrip('/')}/wp-json/wp/v2/categories?slug={slug}"
+        res = requests.get(url, auth=auth, timeout=15)
+        res.raise_for_status()
+        categories = res.json()
+        if categories:
+            return categories[0]["id"]
+    except Exception as e:
+        print(f"Category fetch error for '{slug}': {e}")
+    return None
+
+
 def create_wordpress_post(data, featured_media_id):
     """WordPress REST API se post + Rank Math SEO meta save karta hai."""
     post_endpoint = f"{WP_URL}/wp-json/wp/v2/posts"
+    category_slug = detect_category(data["title"], data["content_html"])
+    cat_id = get_category_id(category_slug, WP_URL, auth)
+
     payload = {
         "title": data["title"],
         "slug": data["slug"],
@@ -105,6 +139,9 @@ def create_wordpress_post(data, featured_media_id):
             "rank_math_focus_keyword": data["focus_keyword"],
         },
     }
+    if cat_id is not None:
+        payload["categories"] = [cat_id]
+
     res = requests.post(post_endpoint, json=payload, auth=auth, timeout=30)
     print("WP Status:", res.status_code)
     print("WP Response:", res.text)

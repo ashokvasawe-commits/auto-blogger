@@ -159,7 +159,7 @@ def get_trending_topic(min_volume=5000, max_hours=4):
 
     existing_titles = get_existing_titles()
     now_utc = datetime.now(timezone.utc)
-   fresh_entries = []
+    fresh_entries = []
     for entry in feed.entries:
         topic = entry.title.strip()
         if any(topic.lower() in title for title in existing_titles):

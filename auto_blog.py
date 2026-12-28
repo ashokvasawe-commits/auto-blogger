@@ -159,30 +159,44 @@ def get_trending_topic(min_volume=5000, max_hours=4):
 
     existing_titles = get_existing_titles()
     now_utc = datetime.now(timezone.utc)
-    cutoff = now_utc - timedelta(hours=max_hours)
-
-    candidates = []
+   fresh_entries = []
     for entry in feed.entries:
         topic = entry.title.strip()
         if any(topic.lower() in title for title in existing_titles):
             continue
+        fresh_entries.append((topic, entry))
 
-        traffic_val = _parse_traffic_volume(entry.get("ht_approx_traffic", ""))
-        if traffic_val < min_volume:
-            continue
+    def _collect_candidates(hours=None, min_vol=0):
+        matched = []
+        cutoff_dt = (now_utc - timedelta(hours=hours)) if hours is not None else None
+        for topic, entry in fresh_entries:
+            if min_vol > 0:
+                traffic_val = _parse_traffic_volume(entry.get("ht_approx_traffic", ""))
+                if traffic_val < min_vol:
+                    continue
+            if cutoff_dt is not None:
+                pub_parsed = entry.get("published_parsed") or entry.get("updated_parsed")
+                if not pub_parsed:
+                    continue
+                pub_dt = datetime(*pub_parsed[:6], tzinfo=timezone.utc)
+                if pub_dt < cutoff_dt:
+                    continue
+            matched.append(topic)
+        return matched
 
-        pub_parsed = entry.get("published_parsed") or entry.get("updated_parsed")
-        if not pub_parsed:
-            continue
-        pub_dt = datetime(*pub_parsed[:6], tzinfo=timezone.utc)
-        if pub_dt < cutoff:
-            continue
+    # Level 1: Last max_hours (4h) & volume >= min_volume (5000+)
+    candidates = _collect_candidates(hours=max_hours, min_vol=min_volume)
 
-        candidates.append(topic)
+    # Level 2 (Fallback 1): Last 24h & volume >= min_volume (5000+)
+    if not candidates:
+        candidates = _collect_candidates(hours=24, min_vol=min_volume)
+
+    # Level 3 (Fallback 2): Any non-duplicate topic from RSS feed (lower volume / no time limit)
+    if not candidates:
+        candidates = _collect_candidates(hours=None, min_vol=0)
 
     if not candidates:
-        raise Exception(f"Koi naya trending topic (volume >= {min_volume}, last {max_hours}h) nahi mila!")
-
+        raise Exception("RSS feed ke sabhi topics pehle hi post ho chuke hain!")
     classified = _classify_topics_with_gemini(candidates)
     last_category = _get_last_post_category()
 

@@ -230,7 +230,7 @@ def generate_article_and_seo(topic, related_posts=None):
         internal_linking_instructions = ""
 
     prompt = f"""
-You are an expert Hindi digital news journalist and SEO specialist. Write a detailed, engaging, and well-researched Hindi blog article on the trending topic: "{topic}".
+You are an expert Hindi trending topic blogger and SEO specialist. Write a detailed, engaging, colourfull,interlinking and well-researched Hindi blog article on the trending topic: "{topic}".
 
 Follow these strict requirements:
 1. Language & Length:
